@@ -527,8 +527,8 @@ def generate_excel(
         (rec.status_description or "").strip() for rec in output.scenario_a
     )
 
-    # Columna «Rpta SUNAT» (validez) solo en ventas y si se calculó.
-    rpta_a = rpta_validez if (rpta_validez and not es_compras) else None
+    # Columna «Rpta SUNAT» (validez) en la hoja A, si se calculó (ventas y compras).
+    rpta_a = rpta_validez or None
 
     ws_a = wb.create_sheet("A - Solo en tu archivo")
     if es_compras:

@@ -207,8 +207,9 @@ def _creds_validez(
 ) -> tuple[str | None, str | None]:
     """client_id/secret de la app 'Consulta de Validez' (bóveda, kind validez_api),
     para la columna Rpta SUNAT. El subproceso obtiene y refresca el token por su
-    cuenta. Solo ventas; si no están cargadas, el reporte va sin validez."""
-    if tipo_libro != TipoLibro.ventas:
+    cuenta. Aplica a ventas y compras; si no están cargadas, el reporte va sin
+    validez. (En ventas el emisor eres tú; en compras, el proveedor de cada fila.)"""
+    if tipo_libro not in (TipoLibro.ventas, TipoLibro.compras):
         return None, None
     cred = vault.get(db, company_id, vault.KIND_VALIDEZ_API)
     if cred is None:

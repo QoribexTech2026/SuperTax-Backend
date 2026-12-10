@@ -125,22 +125,24 @@ def _fecha_ddmmyyyy(valor: str) -> str:
     return f"{m.group(3)}/{m.group(2)}/{m.group(1)}" if m else v
 
 
-def _consultar_validez(client_id: str, client_secret: str, ruc: str, items: list) -> dict:
-    """Consulta la validez de cada comprobante (items: (clave,tipo,serie,numero,
-    fecha,monto)). Refresca el token al expirar y tolera fallos por comprobante."""
+def _consultar_validez(client_id: str, client_secret: str, ruc_consulta: str, items: list) -> dict:
+    """Consulta la validez de cada comprobante (items: (clave,emisor,tipo,serie,
+    numero,fecha,monto)). `ruc_consulta` es la empresa (quien consulta); `emisor` es
+    el RUC del emisor del comprobante (tú en ventas, el proveedor en compras).
+    Refresca el token al expirar y tolera fallos por comprobante."""
     token = validez_sunat.obtener_token(client_id, client_secret)
     if not token:
         return {}  # SUNAT no acepta las credenciales para el scope de validez
     out: dict = {}
-    for clave, tipo, serie, numero, fecha, monto in items:
+    for clave, emisor, tipo, serie, numero, fecha, monto in items:
         try:
-            estado = validez_sunat.validar(token, ruc, ruc, tipo, serie, numero, fecha, monto)
+            estado = validez_sunat.validar(token, ruc_consulta, emisor, tipo, serie, numero, fecha, monto)
         except validez_sunat.TokenExpirado:
             token = validez_sunat.obtener_token(client_id, client_secret)
             if not token:
                 break
             try:
-                estado = validez_sunat.validar(token, ruc, ruc, tipo, serie, numero, fecha, monto)
+                estado = validez_sunat.validar(token, ruc_consulta, emisor, tipo, serie, numero, fecha, monto)
             except validez_sunat.TokenExpirado:
                 estado = None
         if estado:
@@ -148,34 +150,52 @@ def _consultar_validez(client_id: str, client_secret: str, ruc: str, items: list
     return out
 
 
+# Tipos de comprobante que el servicio de validez admite (codComp del manual). Las
+# DUA (50) y otros tipos quedan fuera: no son consultables y se saltan en compras.
+_TIPOS_VALIDEZ = {"01", "03", "04", "07", "08", "R1", "R7"}
+
+
 def _validar_rpta_sunat(payload, tipo_libro, ruc, dup_periodo, dup_anterior, recon_output) -> dict:
-    """Arma el set de comprobantes a validar (duplicidad + TODO el escenario A con
-    techo) y devuelve {(tipo,serie,numero): estado}. Vacío si no es ventas o faltan
-    credenciales."""
+    """Arma el set de comprobantes a validar y devuelve {(tipo,serie,numero): estado}.
+    Vacío si faltan credenciales o el libro no aplica.
+
+    El `numRuc` del servicio es el EMISOR del comprobante: en ventas eres tú (el RUC
+    de la empresa); en compras es el proveedor de cada fila (`ruc_proveedor`)."""
     client_id = payload.get("validez_client_id")
     client_secret = payload.get("validez_client_secret")
-    if not (client_id and client_secret) or tipo_libro != "ventas":
+    if not (client_id and client_secret) or tipo_libro not in ("ventas", "compras"):
         return {}
 
     items: list = []
     vistos: set = set()
 
-    def _agregar(tipo, serie, numero, fecha, monto):
+    def _agregar(emisor, tipo, serie, numero, fecha, monto):
         clave = (tipo, serie, numero)
         if clave not in vistos:
             vistos.add(clave)
-            items.append((clave, tipo, serie, numero, fecha, monto))
+            items.append((clave, emisor, tipo, serie, numero, fecha, monto))
 
-    for f in (*dup_periodo, *dup_anterior):
-        _agregar(
-            f.tipo, f.serie, f.numero,
-            f.fecha_emi.strftime("%d/%m/%Y") if f.fecha_emi else "", float(f.total),
-        )
-    for rec in recon_output.scenario_a[:_TOPE_VALIDEZ]:
-        _agregar(
-            rec.tipo_cdp, rec.serie, rec.numero,
-            _fecha_ddmmyyyy(rec.fecha_emision), float(rec.importe_total),
-        )
+    if tipo_libro == "ventas":
+        # Emisor = la empresa (tú emites tus ventas). Comportamiento previo intacto.
+        for f in (*dup_periodo, *dup_anterior):
+            _agregar(
+                ruc, f.tipo, f.serie, f.numero,
+                f.fecha_emi.strftime("%d/%m/%Y") if f.fecha_emi else "", float(f.total),
+            )
+        for rec in recon_output.scenario_a[:_TOPE_VALIDEZ]:
+            _agregar(
+                ruc, rec.tipo_cdp, rec.serie, rec.numero,
+                _fecha_ddmmyyyy(rec.fecha_emision), float(rec.importe_total),
+            )
+    else:  # compras: emisor = proveedor de cada comprobante; DUA/tipos no consultables fuera.
+        for rec in recon_output.scenario_a[:_TOPE_VALIDEZ]:
+            if rec.tipo_cdp not in _TIPOS_VALIDEZ or not rec.ruc_proveedor:
+                continue
+            _agregar(
+                rec.ruc_proveedor, rec.tipo_cdp, rec.serie, rec.numero,
+                _fecha_ddmmyyyy(rec.fecha_emision), float(rec.importe_total),
+            )
+
     return _consultar_validez(client_id, client_secret, ruc, items)
 
 
