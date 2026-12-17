@@ -164,6 +164,11 @@ class ReconciliationOutput:
     # Observaciones del Registro de Ventas: huecos de numeración y duplicados.
     correlatividad: list[SerieFaltantes] = field(default_factory=list)
     duplicados: list[Duplicado] = field(default_factory=list)
+    # Trazabilidad de entrada: total de líneas del archivo de la empresa y su
+    # desglose por tipo de comprobante (tal cual llegó, antes de apartar boletas o
+    # excluir tipos). Sustenta el bloque «Cuadre de filas» del reporte.
+    filas_empresa_total: int = 0
+    conteo_por_tipo_empresa: dict[str, int] = field(default_factory=dict)
 
     @property
     def total_excluidos(self) -> int:
@@ -414,6 +419,12 @@ def reconcile(
     es_compras = tipo_libro == "compras"
     tipos_ok = TIPOS_CONCILIABLES_COMPRAS if es_compras else TIPOS_CONCILIABLES
 
+    # Trazabilidad: total y desglose por tipo del archivo tal cual llegó (antes de
+    # apartar boletas o excluir tipos). Es el universo que el «Cuadre de filas» del
+    # reporte debe reconciliar con los comprobantes mostrados.
+    filas_empresa_total = len(empresa_records)
+    conteo_por_tipo_empresa = dict(Counter(r.key[1] for r in empresa_records))
+
     # Boletas (tipo 03, solo ventas): se apartan del cruce documento a documento
     # y se cruzan por serie+día (ver módulo boletas). SUNAT las entrega una por
     # una y la empresa agrupada/por rangos, así que por número nunca casan.
@@ -524,4 +535,6 @@ def reconcile(
         boletas_agregadas=boletas_agregadas,
         correlatividad=correlatividad,
         duplicados=duplicados,
+        filas_empresa_total=filas_empresa_total,
+        conteo_por_tipo_empresa=conteo_por_tipo_empresa,
     )

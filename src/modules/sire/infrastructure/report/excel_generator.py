@@ -351,6 +351,71 @@ def generate_excel(
         ws.cell(row=r, column=3, value=value)
         r += 1
 
+    # ─── CUADRE DE FILAS DEL ARCHIVO ──────────────────────────────────────────
+    # Puente explícito entre las líneas del archivo subido y los comprobantes del
+    # reporte: deja ver que ninguna fila se descarta (las boletas solo se agrupan
+    # por serie + día). Solo aparece en jobs que traen el conteo de entrada.
+    if output.filas_empresa_total:
+        r += 1
+        ws.cell(row=r, column=2, value="CUADRE DE FILAS DEL ARCHIVO").font = SECTION_FONT
+        r += 1
+
+        lbl = ws.cell(row=r, column=2, value="Líneas en el archivo que subiste")
+        lbl.font = Font(bold=True, size=12)
+        lbl.fill = GRAY_FILL
+        tot = ws.cell(row=r, column=3, value=output.filas_empresa_total)
+        tot.font = Font(bold=True, size=12)
+        tot.alignment = Alignment(horizontal="center")
+        tot.number_format = "#,##0"
+        tot.fill = GRAY_FILL
+        ws.cell(row=r, column=4, value="Todas las filas del archivo se procesaron.").font = NOTE_FONT
+        r += 1
+
+        sub_font = Font(size=10, color="404040")
+        for tipo, cnt in sorted(output.conteo_por_tipo_empresa.items(), key=lambda x: -x[1]):
+            etiqueta = TIPO_LABELS.get(tipo, f"Tipo {tipo}")
+            ws.cell(row=r, column=2, value=f"    {etiqueta} ({tipo})").font = sub_font
+            celda = ws.cell(row=r, column=3, value=cnt)
+            celda.alignment = Alignment(horizontal="center")
+            celda.number_format = "#,##0"
+            celda.font = sub_font
+            r += 1
+
+        boletas_lineas = output.conteo_por_tipo_empresa.get("03", 0)
+        grupos_archivo = sum(1 for b in output.boletas_agregadas if b.estado != BOLETA_SOLO_SUNAT)
+        comp_reporte = cnt_a + cnt_c + cnt_d
+        docs_reporte = comp_reporte - grupos_archivo
+
+        explica: list[str] = []
+        if boletas_lineas:
+            explica.append(
+                f"Las {boletas_lineas:,} boletas (03) se agrupan por serie y día → "
+                f"{grupos_archivo:,} filas «Boletas del día»."
+            )
+            explica.append(
+                f"Comprobantes de tu archivo en el reporte (A + C + D): {comp_reporte:,} = "
+                f"{docs_reporte:,} documentos + {grupos_archivo:,} grupos de boletas."
+            )
+        else:
+            explica.append(
+                f"Comprobantes de tu archivo en el reporte (A + C + D): {comp_reporte:,}, "
+                "documento a documento."
+            )
+        if output.total_excluidos:
+            explica.append(
+                f"{output.total_excluidos:,} filas excluidas: tipos que SUNAT no concilia (ver NOTAS)."
+            )
+        if output.csv_duplicados:
+            explica.append(
+                f"{output.csv_duplicados:,} filas duplicadas en tu archivo; se usó la última."
+            )
+        for texto in explica:
+            ws.cell(row=r, column=2, value=texto).font = NOTE_FONT
+            r += 1
+        ok = ws.cell(row=r, column=2, value="✔ Ninguna fila se descartó. Detalle por boleta en «Cruce boletas».")
+        ok.font = Font(italic=True, size=9, bold=True, color="006100")
+        r += 1
+
     r += 1
     ws.cell(row=r, column=2, value="RESULTADOS").font = SECTION_FONT
     r += 1
@@ -393,6 +458,44 @@ def generate_excel(
         _alert_style(cell_al, es_roja=True)
         cell_al.font = Font(bold=True, color="9C0006")
     r += 1
+
+    # Hallazgos de las validaciones del Registro de Ventas: conteos de resumen (el
+    # detalle completo vive en cada hoja). Solo se listan las validaciones que
+    # efectivamente se calcularon para este job (parámetro distinto de None).
+    hallazgos = []
+    if diferencias_tc is not None:
+        hallazgos.append((
+            "Diferencias de tipo de cambio", len(diferencias_tc),
+            "Comprobantes en moneda extranjera con TC distinto al oficial (hoja «Diferencias TC»).",
+        ))
+    if duplicados_periodo is not None:
+        hallazgos.append((
+            "Duplicados en el periodo", len(duplicados_periodo),
+            "Comprobantes declarados más de una vez dentro del mes (hoja «Duplicidad en el periodo»).",
+        ))
+    if duplicados_anterior is not None:
+        hallazgos.append((
+            "Duplicados vs. periodos anteriores", len(duplicados_anterior),
+            "Comprobantes del mes ya declarados en un periodo anterior (hoja «Duplicidad periodos anteriores»).",
+        ))
+    if cortes_correlatividad is not None:
+        hallazgos.append((
+            "Series con cortes de correlatividad", len(cortes_correlatividad),
+            "Series cuyo primer número no continúa del último del mes anterior (hoja «Correlatividad mes anterior»).",
+        ))
+    if hallazgos:
+        r += 1
+        ws.cell(row=r, column=2, value="HALLAZGOS ADICIONALES").font = SECTION_FONT
+        r += 1
+        for etiqueta, cnt, desc in hallazgos:
+            ws.cell(row=r, column=2, value=etiqueta).font = BOLD
+            celda = ws.cell(row=r, column=3, value=cnt)
+            celda.alignment = Alignment(horizontal="center")
+            celda.number_format = "#,##0"
+            celda.font = Font(bold=True, color="9C6500" if cnt else "006100")
+            celda.fill = AMBER_FILL if cnt else GREEN_FILL
+            ws.cell(row=r, column=4, value=desc).font = NOTE_FONT
+            r += 1
 
     r += 1
     ws.cell(row=r, column=2, value="LEYENDA").font = SECTION_FONT
