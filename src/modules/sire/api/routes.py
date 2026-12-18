@@ -299,13 +299,29 @@ _PROPUESTA_EXCEL_MAX_BYTES = 50 * 1024 * 1024
 @router.get("/jobs/{job_id}/propuesta")
 def download_propuesta(
     job_id: int,
-    formato: str = Query("txt", description="txt (original de SUNAT) o xlsx"),
+    formato: str = Query("txt", description="txt (original), xlsx (único) o partes (ZIP)"),
     ctx: ActiveContext = Depends(require_permission("sire.job.read")),
     db: Session = Depends(get_db),
     storage: FileStorage = Depends(get_storage),
 ) -> Response:
-    """Descarga la propuesta SUNAT guardada: el TXT original o un Excel on-demand."""
-    path = SqlReconciliationRepository(db).get_propuesta_path(job_id, ctx.company.id)
+    """Descarga la propuesta SUNAT: TXT original, Excel único o Excel en partes (ZIP)."""
+    repo = SqlReconciliationRepository(db)
+
+    # Excel en partes (propuestas grandes): ZIP de .xlsx ya generado en el job.
+    if formato.lower() == "partes":
+        zip_path = repo.get_propuesta_partes_path(job_id, ctx.company.id)
+        if zip_path is None:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND, detail="Excel en partes no disponible"
+            )
+        base_zip = zip_path.rsplit("/", 1)[-1]
+        return Response(
+            content=storage.read(zip_path),
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{base_zip}"'},
+        )
+
+    path = repo.get_propuesta_path(job_id, ctx.company.id)
     if path is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Propuesta no disponible")
 
@@ -314,7 +330,10 @@ def download_propuesta(
         if storage.size(path) > _PROPUESTA_EXCEL_MAX_BYTES:
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
-                detail="La propuesta es muy grande para Excel. Descárgala en formato TXT.",
+                detail=(
+                    "La propuesta es muy grande para un solo Excel. Descárgala en "
+                    "TXT, o usa el Excel en partes si está disponible."
+                ),
             )
         content = propuesta_a_excel(storage.read(path))
         return Response(

@@ -445,6 +445,7 @@ class SqlReconciliationRepository:
             has_csv_c=report is not None and report.csv_c_storage_path is not None,
             has_csv_d=report is not None and report.csv_d_storage_path is not None,
             has_propuesta=row.sunat_propuesta_path is not None,
+            has_propuesta_partes=row.sunat_propuesta_partes_path is not None,
             solo_propuesta=bool(row.solo_propuesta),
         )
 
@@ -459,6 +460,22 @@ class SqlReconciliationRepository:
         """Ruta de la propuesta guardada, validando que el job sea de la empresa."""
         return self._db.scalar(
             select(ReconciliationJobModel.sunat_propuesta_path).where(
+                ReconciliationJobModel.id == job_id,
+                ReconciliationJobModel.company_id == company_id,
+            )
+        )
+
+    def set_propuesta_partes_path(self, job_id: int, storage_path: str) -> None:
+        """Registra la ruta del ZIP de Excel en partes (escritura breve)."""
+        row = self._db.get(ReconciliationJobModel, job_id)
+        if row is not None:
+            row.sunat_propuesta_partes_path = storage_path
+            self._db.commit()
+
+    def get_propuesta_partes_path(self, job_id: int, company_id: int) -> str | None:
+        """Ruta del ZIP de Excel en partes, validando que el job sea de la empresa."""
+        return self._db.scalar(
+            select(ReconciliationJobModel.sunat_propuesta_partes_path).where(
                 ReconciliationJobModel.id == job_id,
                 ReconciliationJobModel.company_id == company_id,
             )

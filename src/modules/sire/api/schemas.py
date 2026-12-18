@@ -33,6 +33,7 @@ class JobResponse(BaseModel):
     has_csv_c: bool = False
     has_csv_d: bool = False
     has_propuesta: bool = False
+    has_propuesta_partes: bool = False
     solo_propuesta: bool = False
 
 

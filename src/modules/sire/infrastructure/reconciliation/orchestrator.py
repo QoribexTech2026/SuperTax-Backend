@@ -37,6 +37,7 @@ from src.modules.sire.infrastructure.reconciliation.worker import (
     extraer_periodos_emision,
     procesar_conciliacion,
 )
+from src.modules.sire.infrastructure.report.propuesta_export import generar_zip_partes
 from src.modules.sire.infrastructure.repositories import (
     SqlFileMappingRepository,
     SqlReconciliationRepository,
@@ -53,6 +54,9 @@ from src.platform.tenancy.models import Company
 logger = logging.getLogger("sire.orchestrator")
 
 _TICKET_FRESCURA_HORAS = 24
+# Sobre este tamaño la propuesta no cabe en una sola hoja de Excel → se genera el
+# ZIP de Excel en partes (en subproceso). Por debajo basta el .xlsx único on-demand.
+_PROPUESTA_PARTES_MIN_BYTES = 50 * 1024 * 1024
 
 # El motor de conciliación (pandas/openpyxl) se ejecuta en un subproceso que se
 # crea y destruye por cada job: así toda su memoria (DataFrames grandes) vuelve
@@ -483,8 +487,45 @@ async def procesar_job(db: Session, job_id: int) -> None:
             logger.warning("Job #%s: no se pudo guardar la propuesta SUNAT (%s)", job_id, exc)
 
         # Pedido de solo-descarga: la propuesta ya está guardada; no hay PLE que
-        # cruzar ni reporte que generar. Se marca completado y termina.
+        # cruzar ni reporte que generar.
         if snap.solo_propuesta:
+            # Propuesta grande (no cabe en una hoja de Excel) → ZIP de .xlsx en
+            # partes, generado en subproceso para no cargar el proceso web.
+            try:
+                grande = os.path.getsize(sunat_tmp_path) > _PROPUESTA_PARTES_MIN_BYTES
+            except OSError:
+                grande = False
+            if grande:
+                zip_tmp = f"{sunat_tmp_path}.xlsx.zip"
+                try:
+                    await _en_subproceso(
+                        generar_zip_partes,
+                        {
+                            "txt_path": sunat_tmp_path,
+                            "zip_path": zip_tmp,
+                            "base_nombre": f"propuesta-{snap.periodo}",
+                        },
+                    )
+                    partes_path = (
+                        f"sire/propuestas/{snap.company_id}/{job_id}/"
+                        f"propuesta-{snap.periodo}-excel.zip"
+                    )
+                    with (
+                        storage.open_write(partes_path) as destino,
+                        open(zip_tmp, "rb") as origen,
+                    ):
+                        shutil.copyfileobj(origen, destino)
+                    repo.set_propuesta_partes_path(job_id, partes_path)
+                except Exception as exc:
+                    db.rollback()
+                    logger.warning(
+                        "Job #%s: no se pudo generar el Excel en partes (%s)", job_id, exc
+                    )
+                finally:
+                    try:
+                        os.remove(zip_tmp)
+                    except OSError:
+                        pass
             repo.marcar_propuesta_lista(job_id)
             return
 

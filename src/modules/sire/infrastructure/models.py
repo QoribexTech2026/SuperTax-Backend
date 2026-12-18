@@ -70,6 +70,9 @@ class ReconciliationJobModel(Base):
     # Propuesta SUNAT guardada (TXT original) para que el usuario la descargue.
     # Se purga en R2 por política de ciclo de vida (retención ~90 días).
     sunat_propuesta_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Propuestas grandes (millones de filas): ZIP con varios .xlsx (≤1M filas c/u)
+    # para poder abrirla en Excel por partes. Nulo si la propuesta cabe en una hoja.
+    sunat_propuesta_partes_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # Pedido de solo-descarga de la propuesta (sin PLE ni cruce): se baja de SUNAT,
     # se guarda y se marca completado, sin generar resultado ni reporte.
     solo_propuesta: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
