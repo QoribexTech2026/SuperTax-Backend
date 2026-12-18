@@ -67,6 +67,12 @@ class ReconciliationJobModel(Base):
     cobertura_fechas: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # Ticket SUNAT de la propuesta (para reanudar/mostrar origen).
     num_ticket: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    # Propuesta SUNAT guardada (TXT original) para que el usuario la descargue.
+    # Se purga en R2 por política de ciclo de vida (retención ~90 días).
+    sunat_propuesta_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Pedido de solo-descarga de la propuesta (sin PLE ni cruce): se baja de SUNAT,
+    # se guarda y se marca completado, sin generar resultado ni reporte.
+    solo_propuesta: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     propuesta_origen_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

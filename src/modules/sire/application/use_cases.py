@@ -124,3 +124,30 @@ def create_reconciliation_job(
         incluir_dashboard=incluir_dashboard,
         empresa_prev_file_paths=prev_paths,
     )
+
+
+def create_propuesta_download_job(
+    repo: ReconciliationRepository,
+    company_id: int,
+    user_id: int,
+    periodo: str,
+    tipo_libro: TipoLibro,
+) -> ReconciliationJob:
+    """
+    Crea un pedido de solo-descarga de la propuesta SUNAT: sin PLE ni cruce.
+
+    El procesamiento asíncrono baja la propuesta de SUNAT, la guarda y marca el
+    pedido como completado. `reutilizar_propuesta=True` aprovecha una propuesta
+    fresca de otro job del mismo periodo/libro y evita pedirle otra a SUNAT.
+    """
+    _validar_periodo(periodo)
+    return repo.create(
+        company_id,
+        user_id,
+        periodo,
+        tipo_libro,
+        filename=None,
+        empresa_file_path=None,
+        reutilizar_propuesta=True,
+        solo_propuesta=True,
+    )

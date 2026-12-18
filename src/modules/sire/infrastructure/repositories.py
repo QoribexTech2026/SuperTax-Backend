@@ -56,13 +56,14 @@ class SqlReconciliationRepository:
         periodo: str,
         tipo_libro: TipoLibro,
         filename: str | None,
-        empresa_file_path: str,
+        empresa_file_path: str | None,
         sin_sire: bool = False,
         mapeo_config: dict | None = None,
         cobertura_fechas: list | None = None,
         reutilizar_propuesta: bool = False,
         incluir_dashboard: bool = True,
         empresa_prev_file_paths: list[str] | None = None,
+        solo_propuesta: bool = False,
     ) -> ReconciliationJob:
         row = ReconciliationJobModel(
             company_id=company_id,
@@ -78,6 +79,7 @@ class SqlReconciliationRepository:
             reutilizar_propuesta=reutilizar_propuesta,
             incluir_dashboard=incluir_dashboard,
             empresa_prev_file_paths=empresa_prev_file_paths or None,
+            solo_propuesta=solo_propuesta,
         )
         self._db.add(row)
         self._db.commit()
@@ -348,6 +350,14 @@ class SqlReconciliationRepository:
             row.extra_tickets = extra_tickets
             self._db.commit()
 
+    def marcar_propuesta_lista(self, job_id: int) -> None:
+        """Marca completado un pedido de solo-descarga (sin resultado ni reporte)."""
+        row = self._db.get(ReconciliationJobModel, job_id)
+        if row is not None:
+            row.status = JobStatus.completado
+            row.completed_at = utcnow()
+            self._db.commit()
+
     def save_success(self, job_id: int, result: dict) -> None:
         """Persiste el resultado y el reporte, y marca el job como completado."""
         self._db.add(
@@ -434,6 +444,24 @@ class SqlReconciliationRepository:
             has_csv_b=report is not None and report.csv_b_storage_path is not None,
             has_csv_c=report is not None and report.csv_c_storage_path is not None,
             has_csv_d=report is not None and report.csv_d_storage_path is not None,
+            has_propuesta=row.sunat_propuesta_path is not None,
+            solo_propuesta=bool(row.solo_propuesta),
+        )
+
+    def set_propuesta_path(self, job_id: int, storage_path: str) -> None:
+        """Registra la ruta de la propuesta SUNAT guardada (escritura breve)."""
+        row = self._db.get(ReconciliationJobModel, job_id)
+        if row is not None:
+            row.sunat_propuesta_path = storage_path
+            self._db.commit()
+
+    def get_propuesta_path(self, job_id: int, company_id: int) -> str | None:
+        """Ruta de la propuesta guardada, validando que el job sea de la empresa."""
+        return self._db.scalar(
+            select(ReconciliationJobModel.sunat_propuesta_path).where(
+                ReconciliationJobModel.id == job_id,
+                ReconciliationJobModel.company_id == company_id,
+            )
         )
 
 

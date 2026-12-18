@@ -14,6 +14,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     Response,
     UploadFile,
     status,
@@ -35,6 +36,7 @@ from src.modules.sire.application.credentials import (
     set_validez_credentials,
 )
 from src.modules.sire.application.use_cases import (
+    create_propuesta_download_job,
     create_reconciliation_job,
     get_reconciliation_job,
     list_reconciliation_jobs,
@@ -44,6 +46,7 @@ from src.modules.sire.infrastructure.reconciliation.dispatch import encolar_ejec
 from src.modules.sire.infrastructure.reconciliation.orchestrator import (
     consultar_propuesta_disponible,
 )
+from src.modules.sire.infrastructure.report.propuesta_export import propuesta_a_excel
 from src.modules.sire.infrastructure.repositories import (
     SqlFileMappingRepository,
     SqlReconciliationRepository,
@@ -167,6 +170,31 @@ async def create_job(
     return JobResponse.model_validate(job)
 
 
+@router.post(
+    "/jobs/propuesta", response_model=JobResponse, status_code=status.HTTP_201_CREATED
+)
+def create_propuesta_job(
+    periodo: str = Form(..., description="Periodo AAAAMM, ej. 202601"),
+    tipo_libro: TipoLibro = Form(...),
+    ctx: ActiveContext = Depends(require_permission("sire.job.create")),
+    db: Session = Depends(get_db),
+) -> JobResponse:
+    """Pide a SUNAT la propuesta del periodo/libro para descargarla (sin PLE ni cruce)."""
+    _chequear_limite_conciliacion(ctx.user.id)
+    try:
+        job = create_propuesta_download_job(
+            SqlReconciliationRepository(db),
+            company_id=ctx.company.id,
+            user_id=ctx.user.id,
+            periodo=periodo,
+            tipo_libro=tipo_libro,
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    encolar_ejecucion(job.id)  # ejecución on-demand (sin worker que sondea)
+    return JobResponse.model_validate(job)
+
+
 @router.get("/propuesta-disponible")
 async def propuesta_disponible(
     periodo: str,
@@ -260,6 +288,46 @@ def download_csv(
         content=content,
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+# Sobre este tamaño no se genera Excel en el request (protege la RAM del web y, de
+# todos modos, excede el máximo de filas de Excel): se descarga solo el TXT.
+_PROPUESTA_EXCEL_MAX_BYTES = 50 * 1024 * 1024
+
+
+@router.get("/jobs/{job_id}/propuesta")
+def download_propuesta(
+    job_id: int,
+    formato: str = Query("txt", description="txt (original de SUNAT) o xlsx"),
+    ctx: ActiveContext = Depends(require_permission("sire.job.read")),
+    db: Session = Depends(get_db),
+    storage: FileStorage = Depends(get_storage),
+) -> Response:
+    """Descarga la propuesta SUNAT guardada: el TXT original o un Excel on-demand."""
+    path = SqlReconciliationRepository(db).get_propuesta_path(job_id, ctx.company.id)
+    if path is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Propuesta no disponible")
+
+    base = path.rsplit("/", 1)[-1].removesuffix(".txt")
+    if formato.lower() == "xlsx":
+        if storage.size(path) > _PROPUESTA_EXCEL_MAX_BYTES:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                detail="La propuesta es muy grande para Excel. Descárgala en formato TXT.",
+            )
+        content = propuesta_a_excel(storage.read(path))
+        return Response(
+            content=content,
+            media_type=_XLSX_MEDIA,
+            headers={"Content-Disposition": f'attachment; filename="{base}.xlsx"'},
+        )
+
+    content = storage.read(path)
+    return Response(
+        content=content,
+        media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{base}.txt"'},
     )
 
 

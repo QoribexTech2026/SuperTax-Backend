@@ -50,3 +50,7 @@ class ReconciliationJob:
     has_csv_b: bool = False
     has_csv_c: bool = False
     has_csv_d: bool = False
+    # Propuesta SUNAT guardada para descarga (TXT original + Excel on-demand).
+    has_propuesta: bool = False
+    # Pedido de solo-descarga de la propuesta (sin PLE ni cruce).
+    solo_propuesta: bool = False
