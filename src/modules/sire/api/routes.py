@@ -296,6 +296,32 @@ def download_csv(
 _PROPUESTA_EXCEL_MAX_BYTES = 50 * 1024 * 1024
 
 
+@router.get("/jobs/{job_id}/propuesta/url")
+def propuesta_download_url(
+    job_id: int,
+    formato: str = Query("txt", description="txt o partes (archivos guardados en R2)"),
+    ctx: ActiveContext = Depends(require_permission("sire.job.read")),
+    db: Session = Depends(get_db),
+    storage: FileStorage = Depends(get_storage),
+) -> dict:
+    """
+    URL temporal de descarga directa (presigned) para archivos grandes guardados
+    (TXT original, ZIP de Excel en partes): el navegador los baja directo de R2 sin
+    pasar por el proceso web. Devuelve {"url": null} si el backend no la soporta
+    (local) → el cliente usa el endpoint de streaming como respaldo.
+    """
+    repo = SqlReconciliationRepository(db)
+    path = (
+        repo.get_propuesta_partes_path(job_id, ctx.company.id)
+        if formato.lower() == "partes"
+        else repo.get_propuesta_path(job_id, ctx.company.id)
+    )
+    if path is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Archivo no disponible")
+    nombre = path.rsplit("/", 1)[-1]
+    return {"url": storage.url(path, expires=3600, download_name=nombre)}
+
+
 @router.get("/jobs/{job_id}/propuesta")
 def download_propuesta(
     job_id: int,

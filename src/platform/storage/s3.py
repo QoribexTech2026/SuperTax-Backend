@@ -113,3 +113,18 @@ class S3Storage(FileStorage):
             if _es_no_encontrado(exc):
                 return False
             raise
+
+    def url(
+        self, storage_path: str, *, expires: int = 3600, download_name: str | None = None
+    ) -> str | None:
+        # Presigned GET: el navegador descarga directo de R2/S3, sin pasar los bytes
+        # por el proceso web. ResponseContentDisposition fuerza la descarga con nombre.
+        params: dict[str, str] = {
+            "Bucket": self._bucket,
+            "Key": _key_segura(storage_path),
+        }
+        if download_name:
+            params["ResponseContentDisposition"] = f'attachment; filename="{download_name}"'
+        return self._client.generate_presigned_url(
+            "get_object", Params=params, ExpiresIn=expires
+        )

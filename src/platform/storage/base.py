@@ -29,3 +29,13 @@ class FileStorage(ABC):
     @abstractmethod
     def exists(self, storage_path: str) -> bool:
         """Indica si el archivo existe, sin leerlo."""
+
+    def url(
+        self, storage_path: str, *, expires: int = 3600, download_name: str | None = None
+    ) -> str | None:
+        """
+        URL temporal de descarga directa (presigned) para que el cliente baje el
+        archivo sin pasar por el proceso web ni cargarlo en RAM. Devuelve None si el
+        backend no la soporta (p. ej. almacenamiento local en desarrollo).
+        """
+        return None
