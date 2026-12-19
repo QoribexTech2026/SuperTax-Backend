@@ -293,6 +293,7 @@ class _JobSnapshot:
     tipo_libro: TipoLibro
     sin_sire: bool
     solo_propuesta: bool
+    guardar_propuesta: bool
     reutilizar: bool
     incluir_dashboard: bool
     mapeo_config: dict | None
@@ -402,6 +403,7 @@ async def procesar_job(db: Session, job_id: int) -> None:
         tipo_libro=tipo_libro,
         sin_sire=bool(job.sin_sire) and tipo_libro == TipoLibro.compras,
         solo_propuesta=bool(job.solo_propuesta),
+        guardar_propuesta=bool(job.guardar_propuesta),
         reutilizar=bool(job.reutilizar_propuesta),
         incluir_dashboard=bool(job.incluir_dashboard),
         mapeo_config=job.mapeo_config,
@@ -463,28 +465,35 @@ async def procesar_job(db: Session, job_id: int) -> None:
 
         sunat_tmp_path = await descargar(get_token, num_ticket, snap.periodo)
 
-        # Persiste la propuesta para que el usuario la descargue luego (el temporal
-        # se borra en el finally). Se sube por streaming (sin cargarla en RAM). La
-        # retención la gobierna la política de ciclo de vida de R2 (~90 días).
-        # Guardar la propuesta nunca debe tumbar la conciliación.
-        try:
-            propuesta_path = (
-                f"sire/propuestas/{snap.company_id}/{job_id}/propuesta-{snap.periodo}.txt"
-            )
-            with (
-                storage.open_write(propuesta_path) as destino,
-                open(sunat_tmp_path, "rb") as origen,
-            ):
-                shutil.copyfileobj(origen, destino)
-            repo.set_propuesta_path(job_id, propuesta_path)
-        except Exception as exc:
-            db.rollback()
-            # En un pedido de solo-descarga la propuesta ES el entregable: si no se
-            # pudo guardar, el job falla. En una conciliación solo es un extra.
-            if snap.solo_propuesta:
-                repo.mark_error(job_id, "No se pudo guardar la propuesta descargada de SUNAT.")
-                return
-            logger.warning("Job #%s: no se pudo guardar la propuesta SUNAT (%s)", job_id, exc)
+        # Persiste la propuesta para descargarla luego (el temporal se borra en el
+        # finally). Se sube por streaming (sin cargarla en RAM). La retención la
+        # gobierna la política de ciclo de vida de R2 (~90 días). Solo cuando es el
+        # entregable (solo-descarga) o el usuario lo pidió en la conciliación: así no
+        # se suben a R2 propuestas grandes que nadie va a bajar. Nunca tumba la
+        # conciliación.
+        if snap.solo_propuesta or snap.guardar_propuesta:
+            try:
+                propuesta_path = (
+                    f"sire/propuestas/{snap.company_id}/{job_id}/propuesta-{snap.periodo}.txt"
+                )
+                with (
+                    storage.open_write(propuesta_path) as destino,
+                    open(sunat_tmp_path, "rb") as origen,
+                ):
+                    shutil.copyfileobj(origen, destino)
+                repo.set_propuesta_path(job_id, propuesta_path)
+            except Exception as exc:
+                db.rollback()
+                # En un pedido de solo-descarga la propuesta ES el entregable: si no se
+                # pudo guardar, el job falla. En una conciliación solo es un extra.
+                if snap.solo_propuesta:
+                    repo.mark_error(
+                        job_id, "No se pudo guardar la propuesta descargada de SUNAT."
+                    )
+                    return
+                logger.warning(
+                    "Job #%s: no se pudo guardar la propuesta SUNAT (%s)", job_id, exc
+                )
 
         # Pedido de solo-descarga: la propuesta ya está guardada; no hay PLE que
         # cruzar ni reporte que generar.

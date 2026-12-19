@@ -72,6 +72,7 @@ def create_reconciliation_job(
     reutilizar_propuesta: bool = False,
     incluir_dashboard: bool = True,
     prev_files: list[tuple[str | None, bytes]] | None = None,
+    guardar_propuesta: bool = False,
 ) -> ReconciliationJob:
     """
     Valida el periodo, crea el job en estado 'en_cola' y guarda el archivo de la
@@ -123,6 +124,7 @@ def create_reconciliation_job(
         reutilizar_propuesta=reutilizar_propuesta,
         incluir_dashboard=incluir_dashboard,
         empresa_prev_file_paths=prev_paths,
+        guardar_propuesta=guardar_propuesta,
     )
 
 

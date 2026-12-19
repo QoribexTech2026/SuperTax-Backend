@@ -118,6 +118,9 @@ async def create_job(
     incluir_dashboard: bool = Form(
         True, description="Incluir la hoja Dashboard (solo ventas con boletas)"
     ),
+    guardar_propuesta: bool = Form(
+        False, description="Guardar también la propuesta SUNAT para descargarla luego"
+    ),
     archivos_mes_anterior: list[UploadFile] = File(
         default=[],
         description="PLE de meses previos (opcional, ventas): duplicidad/correlatividad",
@@ -159,6 +162,7 @@ async def create_job(
             reutilizar_propuesta=reutilizar_propuesta,
             incluir_dashboard=incluir_dashboard,
             prev_files=prev_files,
+            guardar_propuesta=guardar_propuesta,
         )
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc))
@@ -246,6 +250,20 @@ _CSV_COLUMNS = {
 }
 
 
+@router.get("/jobs/{job_id}/report/url")
+def report_download_url(
+    job_id: int,
+    ctx: ActiveContext = Depends(require_permission("sire.job.read")),
+    db: Session = Depends(get_db),
+    storage: FileStorage = Depends(get_storage),
+) -> dict:
+    """URL firmada del reporte Excel (descarga directa de R2 sin pasar por el web)."""
+    report = SqlReconciliationRepository(db).get_report(job_id, ctx.company.id)
+    if report is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Reporte no disponible")
+    return {"url": storage.url(report.storage_path, expires=3600, download_name=report.filename)}
+
+
 @router.get("/jobs/{job_id}/report")
 def download_report(
     job_id: int,
@@ -262,6 +280,29 @@ def download_report(
         media_type=_XLSX_MEDIA,
         headers={"Content-Disposition": f'attachment; filename="{report.filename}"'},
     )
+
+
+@router.get("/jobs/{job_id}/report/csv/{escenario}/url")
+def csv_download_url(
+    job_id: int,
+    escenario: str,
+    ctx: ActiveContext = Depends(require_permission("sire.job.read")),
+    db: Session = Depends(get_db),
+    storage: FileStorage = Depends(get_storage),
+) -> dict:
+    """URL firmada del CSV del escenario (descarga directa de R2)."""
+    columna = _CSV_COLUMNS.get(escenario.lower())
+    if columna is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Escenario inválido (a, b, c o d)")
+    report = SqlReconciliationRepository(db).get_report(job_id, ctx.company.id)
+    storage_path = getattr(report, columna) if report else None
+    if storage_path is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            detail=f"CSV del escenario {escenario.upper()} no disponible",
+        )
+    nombre = storage_path.split("/")[-1]
+    return {"url": storage.url(storage_path, expires=3600, download_name=nombre)}
 
 
 @router.get("/jobs/{job_id}/report/csv/{escenario}")

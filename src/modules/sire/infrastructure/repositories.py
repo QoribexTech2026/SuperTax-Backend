@@ -64,6 +64,7 @@ class SqlReconciliationRepository:
         incluir_dashboard: bool = True,
         empresa_prev_file_paths: list[str] | None = None,
         solo_propuesta: bool = False,
+        guardar_propuesta: bool = False,
     ) -> ReconciliationJob:
         row = ReconciliationJobModel(
             company_id=company_id,
@@ -80,6 +81,7 @@ class SqlReconciliationRepository:
             incluir_dashboard=incluir_dashboard,
             empresa_prev_file_paths=empresa_prev_file_paths or None,
             solo_propuesta=solo_propuesta,
+            guardar_propuesta=guardar_propuesta,
         )
         self._db.add(row)
         self._db.commit()

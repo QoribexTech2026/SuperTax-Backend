@@ -76,6 +76,9 @@ class ReconciliationJobModel(Base):
     # Pedido de solo-descarga de la propuesta (sin PLE ni cruce): se baja de SUNAT,
     # se guarda y se marca completado, sin generar resultado ni reporte.
     solo_propuesta: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Conciliación: guardar además la propuesta SUNAT para descargarla luego. Opt-in
+    # (apagado por defecto): evita subir a R2 propuestas grandes que nadie va a bajar.
+    guardar_propuesta: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     propuesta_origen_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
